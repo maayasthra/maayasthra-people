@@ -1588,3 +1588,27 @@ button.tile:active,.tile.click:active{background:var(--fill)}
   .nt-title{font-size:21px;line-height:28px}
   .nt-body{font-size:16px}
 }
+
+/* Let the metric lead; reserve strong colour for exceptions and selected controls. */
+:root .tile .tile-i, :root[data-theme="dark"] .tile .tile-i,
+:root .pg-h .h-i, :root[data-theme="dark"] .pg-h .h-i {
+  color:var(--muted); background:transparent; box-shadow:none;
+}
+.tile.hot .tile-i svg { color:var(--orange-text); }
+.pg-h .h-i { width:26px; height:32px; margin-right:8px; }
+.nav-b svg { stroke-width:1.75; }
+.qs-dd { max-height:min(62vh, 440px); overflow-y:auto; overscroll-behavior:contain; }
+.qs-group { padding:8px 10px 4px; color:var(--muted); font-size:12px; font-weight:600; }
+.qs-r { text-align:left; min-height:36px; }
+.qs-r > svg { flex:none; color:var(--muted); }
+.qs-r b { color:var(--text); overflow-wrap:anywhere; }
+.qs-r small { display:block; }
+.team-metrics { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.overdue-list { padding:18px; margin-top:20px; }
+.overdue-list h2 { margin:0 0 10px; }
+.overdue-list button { display:flex; align-items:center; width:100%; gap:10px; padding:12px 4px; text-align:left; border-top:1px solid var(--line); }
+.overdue-list button span { flex:1; overflow-wrap:anywhere; }
+.overdue-list button time { color:var(--muted); font-size:13px; }
+.overdue-list button:hover { background:var(--card-hover); }
+@media(max-width:1050px) { .team-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:650px) { .team-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }

@@ -52,7 +52,7 @@ import { useNotifications } from './notifications.js';
 import { NotificationBell } from './NotificationBell.jsx';
 import { AnnouncementAlert } from './AnnouncementAlert.jsx';
 import { TaskDetail } from './task/TaskDetail.jsx';
-import { isDoing, stopFor, startTimer, finishedBy, loadTasks, saveTasks, loadCollapsed, saveCollapsed, loadCustom, saveCustom, loadLayout, saveLayout, loadView, saveView } from './tasks.js';
+import { myTasksOf, isDoing, stopFor, startTimer, finishedBy, loadTasks, saveTasks, loadCollapsed, saveCollapsed, loadCustom, saveCustom, loadLayout, saveLayout, loadView, saveView } from './tasks.js';
 import { IS_DEMO } from './env.js';
 import { createSaveQueue } from './saveQueue.js';
 import './styles.css';
@@ -397,7 +397,7 @@ function App() {
   const NAVGROUPS = [[null, ['home', 'notes']], ['Company', ['announcements', 'members', 'org', 'calendar']], ['Time, leave and pay', ['attendance', 'hours', 'leaves', 'requests', 'payslips']], ['Admin', ['settings', 'paygen']]];
   const peopleKeys = role === 'admin' ? ['home', 'notes', 'announcements', 'members', 'org', 'calendar', 'attendance', 'leaves', 'requests', 'settings', 'paygen'] : ['home', 'notes', 'announcements', 'members', 'org', 'calendar', 'hours', 'leaves', 'requests', 'payslips'];
   // These stay in the menu for everyone but only admins can open them. Everyone else sees them switched off.
-  const locked = k => app === 'people' && role !== 'admin' && ['members', 'leaves', 'requests', 'payslips'].includes(k);
+  const locked = k => role !== 'admin' && ['members', 'leaves', 'requests', 'payslips'].includes(k);
   // Admins and project managers get the whole task app. Everyone else gets only their own tasks.
   const isMgr = role === 'admin' || role === 'pm';
   const seenNow = seenVer === VERSION || nav.view === 'about';
@@ -428,7 +428,11 @@ function App() {
   };
   const sendEdit = async rows => { await submitEod(rows, user.n, eodEdit); setEodEdit(null); setEodTick(t => t + 1); };
   const sendLate = async rows => { await submitEod(rows, user.n, eodLate); setEodLate(null); setEodTick(t => t + 1); };
-  const keys = app === 'task' ? (isMgr ? ['board', 'mytasks', 'eod', 'team', 'notes'] : ['mytasks', 'eod', 'notes']) : peopleKeys;
+  const taskKeys = isMgr ? ['board', 'mytasks', 'eod', 'team', 'notes'] : ['mytasks', 'eod', 'notes'];
+  const keys = app === 'task' ? taskKeys : peopleKeys;
+  const searchPages = [...new Set([...peopleKeys, ...taskKeys, 'about', 'mysettings'])].filter(k => !locked(k)).map(id => ({
+    type: 'page', id, title: ALL[id], icon: ({ about: 'info', mysettings: 'settings' })[id] || id
+  }));
   const setApp = a => { setAppState(a); setNav({ view: a === 'task' ? (isMgr ? 'board' : 'mytasks') : 'home' }); setTaskSel(null); setSOpen(false); window.scrollTo({ top: 0 }); };
   const openTask = (id, ctx) => setTaskSel({ id, ctx });
   // Where a bell entry takes you: a new task opens it, an EOD reminder opens today's report
@@ -474,7 +478,7 @@ function App() {
   };
   const taskScreen = nav.view === 'eod' ? html`<${EodReports} user=${user} role=${role} tick=${eodTick} checkedIn=${isIn(sessionsOf(att, user.n))} att=${att} onEditToday=${() => setEodAsk('save')}/>`
     : nav.view === 'mytasks' || !isMgr ? html`<${MyTasks} tasks=${tasks} setTasks=${setTasks} user=${user} tq=${tq} openTask=${openTask} canDelete=${isMgr} tick=${eodTick} onEdit=${setEodEdit} away=${awayIntervals(att, user.n, dayKeyNow())}/>`
-    : nav.view === 'team' && isMgr ? html`<${TeamView} tasks=${tasks} onPick=${n => { setTf(f => ({ ...f, dept: 'All' })); setFocus(n); go('board'); }}/>`
+    : nav.view === 'team' && isMgr ? html`<${TeamView} tasks=${tasks} openTask=${openTask} onPick=${n => { setTf(f => ({ ...f, dept: 'All' })); setFocus(n); go('board'); }}/>`
     : html`<${TaskBoard} tasks=${tasks} setTasks=${setTasks} user=${user} role=${role} tf=${tf} setTf=${setTf} tq=${tq} openTask=${openTask} focus=${focus} collapsed=${collapsed} setCollapsed=${setCollapsed} custom=${custom} setCustom=${setCustom} groups=${groups} setGroups=${setGroups} layout=${layout} setLayout=${setLayout} onClearCompleted=${clearCompleted}/>`;
   const screen = nav.view === 'about' ? html`<${About}/>` : nav.view === 'notes' ? html`<${Notes} user=${user}/>` : nav.view === 'payslips' && !locked('payslips') ? html`<${Payslips} user=${user} pay=${pay}/>` : nav.view === 'mysettings' ? html`<${MySettings} user=${user} role=${role} st=${mySet} change=${changeSettings} reset=${resetSettings} onPassword=${() => setPwOpen(true)} onTour=${startTour}/>` : app === 'task' ? taskScreen : nav.view === 'home' ? home
     : nav.view === 'org' ? html`<${OrgChart} open=${open} user=${user} key=${ver}/>`
@@ -505,7 +509,19 @@ function App() {
     </aside>
     <div className="col">
       <header className="hdr"><button className="ib nav-t" onClick=${() => setNavHidden(h => !h)} aria-label=${navHidden ? 'Show the navigation bar' : 'Hide the navigation bar'} title=${navHidden ? 'Show the navigation bar' : 'Hide the navigation bar'}><${Icon} n="sidebar" s=${18}/></button><div className="hdr-b"><${AppSwitch} app=${app} setApp=${setApp}/></div>
-        <div className=${'hs' + (sOpen ? ' open' : '')}>${app === 'task' ? html`<div className="qs"><${Icon} n="search"/><input id="quick-search" className="qs-in" value=${tq} placeholder="Search tasks" onChange=${ev => setTq(ev.target.value)} aria-label="Search tasks"/></div>` : html`<${QuickSearch} open=${id => { setSOpen(false); open(id); }}/>`}</div>
+        <div className=${'hs' + (sOpen ? ' open' : '')}><${QuickSearch} key=${app + user.n} tasks=${isMgr ? tasks : myTasksOf(tasks, user.n)}
+          pages=${searchPages} taskQuery=${app === 'task' ? tq : undefined} setTaskQuery=${setTq} showSearch=${setSOpen}
+          onPick=${item => {
+            setSOpen(false); setMoreOpen(false); setTaskSel(null);
+            if (item.type === 'task') { goTask(item.id); return; }
+            if (item.type === 'person') {
+              if (app === 'people') open(item.id);
+              else { setAppState('people'); setNav({ view: 'profile', id: item.id, from: 'home' }); top(); }
+              return;
+            }
+            setAppState(item.id === 'notes' ? app : taskKeys.includes(item.id) ? 'task' : 'people');
+            go(item.id);
+          }}/></div>
         <button className="ib hs-b" onClick=${() => { setSOpen(o => !o); setTimeout(() => { const el = document.getElementById('quick-search'); if (el) el.focus(); }, 30); }} aria-label="Search"><${Icon} n="search" s=${17}/></button>
         <div className="ck-d"><${CheckWidget} user=${user} att=${att} setAtt=${setAtt} onOut=${requestOut} onAway=${pauseForAway} onBack=${resumeAfterAway}/></div>
         <${NotificationBell} notif=${notif} onOpen=${onNotif}/>
