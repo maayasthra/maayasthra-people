@@ -1,4 +1,5 @@
 import { supabase } from './auth.js';
+import { storeStaffPhoto } from './staffPhoto.js';
 import { readAll } from './readAll.js';
 import { EMP, BY, ROLEMAP, DEPTS } from './data.js';
 
@@ -81,6 +82,10 @@ export const newCreationKey = () => Array.from(crypto.getRandomValues(new Uint8A
 const creationAttempts = new Map();
 
 export async function saveEmployee(e, base) {
+  if (e.photo && e.photo !== base?.photo) {
+    if (!e.n) e.creationKey ||= newCreationKey();
+    e = { ...e, photo: await storeStaffPhoto(supabase, e.photo) };
+  }
   let id = e.n, recoveredBase;
   if (id) {
     const next = { ...toRow(e), bio: e.bio || '', photo: e.photo || '' };
@@ -129,7 +134,7 @@ export async function saveEmployee(e, base) {
 
 // Anyone: change only their own contact details, about line and photo.
 export async function saveMyProfile(e) {
-  const { error } = await supabase.rpc('update_my_profile', { p_phone: e.phone || '', p_bio: e.bio || '', p_photo: e.photo || '', p_emergency_name: e.emergency || '', p_emergency_phone: e.emergencyPhone || '', p_emergency_relation: e.emergencyRelation || '' });
+  const { error } = await supabase.rpc('save_my_profile_for', { p_employee: e.n, p_phone: e.phone || '', p_bio: e.bio || '', p_photo: e.photo === null ? null : await storeStaffPhoto(supabase, e.photo), p_emergency_name: e.emergency || '', p_emergency_phone: e.emergencyPhone || '', p_emergency_relation: e.emergencyRelation || '' });
   if (error) throw new Error('Could not save. Check your connection and try again.');
   await loadStaff();
 }

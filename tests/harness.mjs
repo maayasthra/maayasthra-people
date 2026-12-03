@@ -64,7 +64,16 @@ async function run(q) {
   if (q.maybe) return { data: data[0] || null, error: null };
   return { data: (q.op === 'select' || q.ret || q.op === 'upsert' || q.op === 'insert') ? data : null, error: null };
 }
+const pictures = new Map();
 export const supabase = {
+  auth: { getSession: async () => ({data:{session:{user:{id:globalThis.__as}}}}) },
+  storage: { from: bucket => ({
+    upload: async (path, bytes) => {
+      if (pictures.has(path)) return {error:{statusCode:'409'}};
+      pictures.set(path,new Blob([bytes])); return {error:null};
+    },
+    download: async path => ({data:pictures.get(path),error:null})
+  }) },
   from: t => builder(t),
   rpc: (n, a) => { const ks = Object.keys(a || {}); return __q('select * from ' + n + '(' + ks.map((k, i) => k + ' => $' + (i + 1)).join(', ') + ')', ks.map(k => par(a[k]))).then(r => ({ error: r.error, data: r.error ? null : r.rows.map(norm) })); }
 };

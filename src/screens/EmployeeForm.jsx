@@ -43,7 +43,7 @@ export function EmployeeForm({ id, role, user, done, bump }) {
     if (!isAdmin) {
       if (IS_DEMO) { updateEmployee(e.n, contact); bump(); done(e.n); return; }
       setBusy(true);
-      try { await saveMyProfile({ ...contact }); bump(); done(e.n); } catch (x) { setErr(x.message); setBusy(false); }
+      try { await saveMyProfile({ ...contact, n: e.n, photo: contact.photo === base0.photo ? null : contact.photo }); bump(); done(e.n); } catch (x) { setErr(x.message); setBusy(false); }
       return;
     }
     const email = IS_DEMO ? emailFor(f.name) : (f.email || '').trim().toLowerCase();

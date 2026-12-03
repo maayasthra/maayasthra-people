@@ -7,12 +7,13 @@ import { loadUserState, saveUserState } from './userState.js';
 import { applyTheme } from './theme.js';
 import { LEAVES0, HIST0, TODISO, TOD, DAY, isoOf, BY, ROLEMAP } from './data.js';
 import { refreshPoll } from './refreshPoll.js';
-import { loadLeaves, persistLeaves } from './leave.js';
+import { checkLeaveSnapshot, loadLeaves, persistLeaves } from './leave.js';
 import { loadAttendance, mergeAtt, persistAtt } from './attendanceDb.js';
 import { loadBoard, persistBoard, clearCompletedTasks, loadAnnouncements, persistAnnouncements, subscribeBoard, subscribeTables } from './tasksDb.js';
+import { cleanRetiredPhotos } from './staffPhoto.js';
 import { loadStaff, onStaffPhotos } from './staff.js';
 import { Login, SetPassword } from './screens/Login.jsx';
-import { authEnabled, currentSession, resolveUser, onAuthChange, signOutAuth, isLinkFlow, resetFlow } from './auth.js';
+import { supabase, authEnabled, currentSession, resolveUser, onAuthChange, signOutAuth, isLinkFlow, resetFlow } from './auth.js';
 import { Home } from './screens/Home.jsx';
 import { EmployeeForm } from './screens/EmployeeForm.jsx';
 import { Profile } from './screens/Profile.jsx';
@@ -51,7 +52,7 @@ import { useNotifications } from './notifications.js';
 import { NotificationBell } from './NotificationBell.jsx';
 import { AnnouncementAlert } from './AnnouncementAlert.jsx';
 import { TaskDetail } from './task/TaskDetail.jsx';
-import { isDoing, stopFor, startTimer, finishedBy, loadTasks, saveTasks, loadCollapsed, saveCollapsed, loadCustom, saveCustom, loadLayout, saveLayout, loadView, saveView } from './tasks.js';
+import { myTasksOf, isDoing, stopFor, startTimer, finishedBy, loadTasks, saveTasks, loadCollapsed, saveCollapsed, loadCustom, saveCustom, loadLayout, saveLayout, loadView, saveView } from './tasks.js';
 import { IS_DEMO } from './env.js';
 import { createSaveQueue } from './saveQueue.js';
 import './styles.css';
@@ -115,6 +116,21 @@ function App() {
     persistLeaves(prev, next).then(loadLeaves)
       .catch(e => { setSyncErr(e.message || 'Could not save. Try again.'); return loadLeaves(); })
       .then(l => { if (l) applyLeaves(l); }).catch(() => {}).finally(() => { saving.current.leave--; });
+  };
+  const leaveViewer = useRef(auth);
+  leaveViewer.current = auth;
+  const submitRequest = async request => {
+    if (IS_DEMO) { applyLeaves([request, ...leavesRef.current]); return; }
+    saving.current.leave++;
+    try {
+      await persistLeaves([], [request]);
+      // The insert is acknowledged. A failed readback must not make the user send it again.
+      const before = leavesRef.current;
+      try {
+        const rows = await loadLeaves();
+        if (leaveViewer.current === auth && leavesRef.current === before) applyLeaves(rows);
+      } catch { if (leaveViewer.current === auth) setSyncErr('Leave saved. Could not refresh the list.'); }
+    } finally { saving.current.leave--; }
   };
   const updateReady = useUpdateAvailable();
   const [pwOpen, setPwOpen] = useState(false), [tour, setTour] = useState(false);
@@ -196,11 +212,23 @@ function App() {
   }, []);
   useEffect(() => {
     if (IS_DEMO) return;
-    if (!auth) { applyAtt({}); return; }
+    if (!auth) { applyAtt({}); applyLeaves([]); return; }
     let ok = true;
     const fresh = days => loadAttendance(days).then(f => { if (ok) applyAtt(days > 10 ? f : mergeAtt(attRef.current, f)); }).catch(e => { if (ok && days > 10) setSyncErr(e.message); });
     const initialAttendance = fresh(120);
-    const lv = () => { if (!saving.current.leave) loadLeaves().then(l => { if (ok && !saving.current.leave && JSON.stringify(l) !== JSON.stringify(leavesRef.current)) applyLeaves(l); }).catch(() => {}); };
+    let revision = null, confirmed = null, latest = 0;
+    const lv = async () => {
+      if (document.hidden || saving.current.leave) return;
+      const before = leavesRef.current, request = ++latest;
+      try {
+        const result = await checkLeaveSnapshot(confirmed === before ? revision : null);
+        if (!ok || request !== latest || saving.current.leave || leavesRef.current !== before) return;
+        if (result.leaves) applyLeaves(result.leaves);
+        revision = result.revision;
+        confirmed = leavesRef.current;
+      } catch (error) { if (ok && !confirmed) setSyncErr(error.message); }
+    };
+    lv();
     const at = () => { if (!saving.current.att) fresh(3); };
     let attTimer, leaveTimer;
     const refreshRecent = () => initialAttendance.then(() => { if (ok) at(); });
@@ -230,12 +258,25 @@ function App() {
     return () => { ok = false; attPoll.stop(); unsub(); unsubStaff(); clearTimeout(sm); clearInterval(staffTick); clearTimeout(attTimer); clearTimeout(leaveTimer); clearInterval(t); document.removeEventListener('visibilitychange', vis); };
   }, [auth]);
   useEffect(() => {
-    if (IS_DEMO) return;
-    if (!auth) { applyLeaves([]); return; }
-    let ok = true;
-    loadLeaves().then(l => { if (ok) applyLeaves(l); }).catch(e => { if (ok) setSyncErr(e.message); });
-    return () => { ok = false; };
-  }, [auth]);
+    if (IS_DEMO || auth?.role !== 'admin') return;
+    let running = false;
+    const key = 'mp-photo-cleanup-' + auth.user.n;
+    const run = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        if (Date.now() - Number(localStorage.getItem(key)) >= 86400000) {
+          await cleanRetiredPhotos(supabase);
+          localStorage.setItem(key, String(Date.now()));
+        }
+      } catch (error) { console.warn('Staff photo cleanup will retry.'); }
+      finally { running = false; }
+    };
+    run();
+    const timer = setInterval(run, 3600000);
+    document.addEventListener('visibilitychange', run);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', run); };
+  }, [auth?.user.n, auth?.role]);
   // Restore a saved session on load, and follow sign-outs from other tabs
   useEffect(() => {
     if (!authEnabled) return;
@@ -356,7 +397,7 @@ function App() {
   const NAVGROUPS = [[null, ['home', 'notes']], ['Company', ['announcements', 'members', 'org', 'calendar']], ['Time, leave and pay', ['attendance', 'hours', 'leaves', 'requests', 'payslips']], ['Admin', ['settings', 'paygen']]];
   const peopleKeys = role === 'admin' ? ['home', 'notes', 'announcements', 'members', 'org', 'calendar', 'attendance', 'leaves', 'requests', 'settings', 'paygen'] : ['home', 'notes', 'announcements', 'members', 'org', 'calendar', 'hours', 'leaves', 'requests', 'payslips'];
   // These stay in the menu for everyone but only admins can open them. Everyone else sees them switched off.
-  const locked = k => app === 'people' && role !== 'admin' && ['members', 'leaves', 'requests', 'payslips'].includes(k);
+  const locked = k => role !== 'admin' && ['members', 'leaves', 'requests', 'payslips'].includes(k);
   // Admins and project managers get the whole task app. Everyone else gets only their own tasks.
   const isMgr = role === 'admin' || role === 'pm';
   const seenNow = seenVer === VERSION || nav.view === 'about';
@@ -387,7 +428,11 @@ function App() {
   };
   const sendEdit = async rows => { await submitEod(rows, user.n, eodEdit); setEodEdit(null); setEodTick(t => t + 1); };
   const sendLate = async rows => { await submitEod(rows, user.n, eodLate); setEodLate(null); setEodTick(t => t + 1); };
-  const keys = app === 'task' ? (isMgr ? ['board', 'mytasks', 'eod', 'team', 'notes'] : ['mytasks', 'eod', 'notes']) : peopleKeys;
+  const taskKeys = isMgr ? ['board', 'mytasks', 'eod', 'team', 'notes'] : ['mytasks', 'eod', 'notes'];
+  const keys = app === 'task' ? taskKeys : peopleKeys;
+  const searchPages = [...new Set([...peopleKeys, ...taskKeys, 'about', 'mysettings'])].filter(k => !locked(k)).map(id => ({
+    type: 'page', id, title: ALL[id], icon: ({ about: 'info', mysettings: 'settings' })[id] || id
+  }));
   const setApp = a => { setAppState(a); setNav({ view: a === 'task' ? (isMgr ? 'board' : 'mytasks') : 'home' }); setTaskSel(null); setSOpen(false); window.scrollTo({ top: 0 }); };
   const openTask = (id, ctx) => setTaskSel({ id, ctx });
   // Where a bell entry takes you: a new task opens it, an EOD reminder opens today's report
@@ -433,7 +478,7 @@ function App() {
   };
   const taskScreen = nav.view === 'eod' ? html`<${EodReports} user=${user} role=${role} tick=${eodTick} checkedIn=${isIn(sessionsOf(att, user.n))} att=${att} onEditToday=${() => setEodAsk('save')}/>`
     : nav.view === 'mytasks' || !isMgr ? html`<${MyTasks} tasks=${tasks} setTasks=${setTasks} user=${user} tq=${tq} openTask=${openTask} canDelete=${isMgr} tick=${eodTick} onEdit=${setEodEdit} away=${awayIntervals(att, user.n, dayKeyNow())}/>`
-    : nav.view === 'team' && isMgr ? html`<${TeamView} tasks=${tasks} onPick=${n => { setTf(f => ({ ...f, dept: 'All' })); setFocus(n); go('board'); }}/>`
+    : nav.view === 'team' && isMgr ? html`<${TeamView} tasks=${tasks} openTask=${openTask} onPick=${n => { setTf(f => ({ ...f, dept: 'All' })); setFocus(n); go('board'); }}/>`
     : html`<${TaskBoard} tasks=${tasks} setTasks=${setTasks} user=${user} role=${role} tf=${tf} setTf=${setTf} tq=${tq} openTask=${openTask} focus=${focus} collapsed=${collapsed} setCollapsed=${setCollapsed} custom=${custom} setCustom=${setCustom} groups=${groups} setGroups=${setGroups} layout=${layout} setLayout=${setLayout} onClearCompleted=${clearCompleted}/>`;
   const screen = nav.view === 'about' ? html`<${About}/>` : nav.view === 'notes' ? html`<${Notes} user=${user}/>` : nav.view === 'payslips' && !locked('payslips') ? html`<${Payslips} user=${user} pay=${pay}/>` : nav.view === 'mysettings' ? html`<${MySettings} user=${user} role=${role} st=${mySet} change=${changeSettings} reset=${resetSettings} onPassword=${() => setPwOpen(true)} onTour=${startTour}/>` : app === 'task' ? taskScreen : nav.view === 'home' ? home
     : nav.view === 'org' ? html`<${OrgChart} open=${open} user=${user} key=${ver}/>`
@@ -442,7 +487,7 @@ function App() {
     : nav.view === 'calendar' ? html`<${CalendarView} leaves=${leaves} open=${open} key=${ver}/>`
     : nav.view === 'attendance' && role === 'admin' ? html`<${AttendancePage} att=${att} leaves=${leaves} open=${open} user=${user}/>`
     : nav.view === 'hours' ? html`<${MyHours} user=${user} att=${att} setAtt=${setAtt} leaves=${leaves}/>`
-    : nav.view === 'leaves' ? html`<${MyLeaves} leaves=${leaves} setLeaves=${setLeaves} user=${user} key=${ver}/>`
+    : nav.view === 'leaves' ? html`<${MyLeaves} leaves=${leaves} setLeaves=${setLeaves} submitRequest=${submitRequest} user=${user} key=${user.n}/>`
     : nav.view === 'paygen' && role === 'admin' ? html`<${PayslipGenerator}/>`
     : nav.view === 'requests' && role === 'admin' ? html`<${Requests} user=${user} leaves=${leaves} setLeaves=${setLeaves} open=${open} pay=${pay}/>`
     : nav.view === 'announcements' ? html`<${Announcements} ann=${ann} setAnn=${setAnn} user=${user} role=${role}/>`
@@ -464,7 +509,19 @@ function App() {
     </aside>
     <div className="col">
       <header className="hdr"><button className="ib nav-t" onClick=${() => setNavHidden(h => !h)} aria-label=${navHidden ? 'Show the navigation bar' : 'Hide the navigation bar'} title=${navHidden ? 'Show the navigation bar' : 'Hide the navigation bar'}><${Icon} n="sidebar" s=${18}/></button><div className="hdr-b"><${AppSwitch} app=${app} setApp=${setApp}/></div>
-        <div className=${'hs' + (sOpen ? ' open' : '')}>${app === 'task' ? html`<div className="qs"><${Icon} n="search"/><input id="quick-search" className="qs-in" value=${tq} placeholder="Search tasks" onChange=${ev => setTq(ev.target.value)} aria-label="Search tasks"/></div>` : html`<${QuickSearch} open=${id => { setSOpen(false); open(id); }}/>`}</div>
+        <div className=${'hs' + (sOpen ? ' open' : '')}><${QuickSearch} key=${app + user.n} tasks=${isMgr ? tasks : myTasksOf(tasks, user.n)}
+          pages=${searchPages} taskQuery=${app === 'task' ? tq : undefined} setTaskQuery=${setTq} showSearch=${setSOpen}
+          onPick=${item => {
+            setSOpen(false); setMoreOpen(false); setTaskSel(null);
+            if (item.type === 'task') { goTask(item.id); return; }
+            if (item.type === 'person') {
+              if (app === 'people') open(item.id);
+              else { setAppState('people'); setNav({ view: 'profile', id: item.id, from: 'home' }); top(); }
+              return;
+            }
+            setAppState(item.id === 'notes' ? app : taskKeys.includes(item.id) ? 'task' : 'people');
+            go(item.id);
+          }}/></div>
         <button className="ib hs-b" onClick=${() => { setSOpen(o => !o); setTimeout(() => { const el = document.getElementById('quick-search'); if (el) el.focus(); }, 30); }} aria-label="Search"><${Icon} n="search" s=${17}/></button>
         <div className="ck-d"><${CheckWidget} user=${user} att=${att} setAtt=${setAtt} onOut=${requestOut} onAway=${pauseForAway} onBack=${resumeAfterAway}/></div>
         <${NotificationBell} notif=${notif} onOpen=${onNotif}/>

@@ -1,3 +1,4 @@
+import { clearPhotoCache } from './staffPhoto.js';
 import { createClient } from '@supabase/supabase-js';
 import { EMP, ROLEMAP } from './data.js';
 import { loadStaff, saveEmployee } from './staff.js';
@@ -7,6 +8,12 @@ import { loadLeaveConfig } from './leave.js';
 const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 export const authEnabled = !!(url && key);
 export const supabase = authEnabled ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
+
+let photoViewer;
+supabase?.auth.onAuthStateChange((_event, session) => {
+  if (session?.user.id !== photoViewer) clearPhotoCache();
+  photoViewer = session?.user.id;
+});
 
 const friendly = m => /invalid login/i.test(m) ? 'Wrong email or password.' : /email not confirmed/i.test(m) ? 'Confirm your email first. Check your inbox.' : /rate limit|too many/i.test(m) ? 'Too many attempts. Wait a minute and try again.' : /fetch|network/i.test(m) ? 'Cannot reach the server. Check your connection.' : m;
 

@@ -110,13 +110,13 @@ const raw = await q("select sessions->-1->>'out' o from attendance_days where em
 t('stored open session was closed when they next checked in', raw[0].o !== null, raw[0]);
 // ================= PROFILE =================
 as('abines');
-t('photo over the size limit is refused', !!(await tryit(() => m.saveMyProfile({ phone: '', emergency: '', emergencyPhone: '', bio: '', photo: 'x'.repeat(500000) }))));
-t('normal profile save still works', (await tryit(() => m.saveMyProfile({ phone: '1', emergency: '', emergencyPhone: '', bio: 'ok', photo: '' }))) === '');
+t('photo over the size limit is refused', !!(await tryit(() => m.saveMyProfile({ n: ids[globalThis.__as], phone: '', emergency: '', emergencyPhone: '', bio: '', photo: 'x'.repeat(500000) }))));
+t('normal profile save still works', (await tryit(() => m.saveMyProfile({ n: ids[globalThis.__as], phone: '1', emergency: '', emergencyPhone: '', bio: 'ok', photo: '' }))) === '');
 
 // ================= STAFF AND PRIVACY =================
 as('karthik'); await m.loadStaff();
 t('everyone signed in sees the whole directory', m.data.EMP.length === 8, m.data.EMP.length);
-await m.saveMyProfile({ phone: '98400', emergency: 'Lakshmi', emergencyRelation: 'Mother', emergencyPhone: '99999', bio: 'hi', photo: '' });
+await m.saveMyProfile({ n: ids[globalThis.__as], phone: '98400', emergency: 'Lakshmi', emergencyRelation: 'Mother', emergencyPhone: '99999', bio: 'hi', photo: '' });
 t('a person’s own phone is saved', m.data.BY[ids.karthik].phone === '98400');
 t('the emergency contact keeps a name, a relationship and one phone number', m.data.BY[ids.karthik].emergency === 'Lakshmi' && m.data.BY[ids.karthik].emergencyRelation === 'Mother' && m.data.BY[ids.karthik].emergencyPhone === '99999');
 as('arunkumar'); await m.loadStaff();
@@ -184,9 +184,9 @@ t('an admin cannot edit their own hours', /another admin/.test(await (async () =
 // ================= NEW RULES: IDs, own leave, who decided, photos =================
 as('abines'); await m.loadStaff();
 t('employee IDs read M-<number>', m.data.BY[ids.abines].empId === 'M-' + ids.abines, m.data.BY[ids.abines].empId);
-as('karthik'); await m.loadStaff(); await m.saveMyProfile({ phone: '1', emergency: '', emergencyPhone: '', bio: '', photo: 'data:image/jpeg;base64,AAAA' });
+as('karthik'); await m.loadStaff(); await m.saveMyProfile({ n: ids[globalThis.__as], phone: '1', emergency: '', emergencyPhone: '', bio: '', photo: 'data:image/jpeg;base64,AAAA' });
 as('arunkumar'); await m.loadStaff();
-t('everyone sees a new profile photo after reloading the staff list', m.data.BY[ids.karthik].photo === 'data:image/jpeg;base64,AAAA');
+t('everyone sees a new profile photo after reloading the staff list', m.data.BY[ids.karthik].photo.startsWith('storage:staff-photos/karthik/'));
 // an admin decides their own leave, and the record says who decided
 as('sanjay'); await m.loadStaff(); await m.loadLeaveConfig();
 const own = { id: 1, emp: ids.sanjay, type: 'Casual leave', from: '2027-08-09', to: '2027-08-09', days: 1, half: false, reason: '', state: 'pending' };

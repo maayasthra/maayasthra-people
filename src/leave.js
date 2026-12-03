@@ -17,6 +17,14 @@ export async function loadLeaveConfig() {
 }
 
 // Own requests (everyone's for admins), plus who else is away. Away rows carry no reason.
+export async function checkLeaveSnapshot(revision) {
+  const { data, error } = await supabase.rpc('visible_leave_snapshot', { p_revision: revision });
+  if (error) throw Error('Could not load leave.');
+  const leaves = data.requests && [...data.requests.map(mapReq),
+    ...data.away.map(row => mapReq({ ...row, state: 'approved', reason: '' }))];
+  return { revision: data.revision, leaves };
+}
+
 export async function loadLeaves() {
   const [a, b] = await Promise.all([
     readAll(() => supabase.from('leave_requests').select('*').neq('state', 'cancelled').order('from_date', { ascending: false }).order('id'), 'Could not load leave.'),
