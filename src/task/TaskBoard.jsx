@@ -88,6 +88,7 @@ export function TaskBoard({ tasks, setTasks, user, role, tf, setTf, tq, openTask
   const toggleG = id => { const k = 'g:' + id, flip = () => setCollapsed(c => ({ ...c, [k]: !c[k] })); collapsed[k] ? flip() : closeAnim('[data-grp="' + id + '"]', flip); };
   const [drag, setDrag] = useState(null), [over, setOver] = useState(null), [menu, setMenu] = useState(null), [cmenu, setCmenu] = useState(null), [colDrag, setColDrag] = useState(null), [colOver, setColOver] = useState(null), [colsMenu, setColsMenu] = useState(false), [adding, setAdding] = useState(null), [text, setText] = useState('');
   const [pending, setPending] = useState({}), [lmenu, setLmenu] = useState(false), [newCol, setNewCol] = useState(null), [jmenu, setJmenu] = useState(null);
+  const [gone, setGone] = useState(null), goneRef = useRef(null), goneTimer = useRef(0);
   const timers = useRef({}), scroller = useRef(null), lref = useRef(null), cref = useRef(null);
   const canMove = t => role === 'admin' || role === 'pm' || t.cols.includes(user.n) || t.by === user.n || (t.prev || []).includes(user.n);
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
@@ -173,6 +174,11 @@ export function TaskBoard({ tasks, setTasks, user, role, tf, setTf, tq, openTask
   const toggleLabel = l => setTf({ ...tf, labels: tf.labels.includes(l) ? tf.labels.filter(x => x !== l) : [...tf.labels, l] });
 
   /* Completing: the tick shows straight away, the card moves to Completed Tasks after 2 seconds. */
+  // Delete with undo: the card is hidden at once and really removed after 6 s unless Undo is pressed.
+  const commitGone = () => { clearTimeout(goneTimer.current); const g = goneRef.current; if (!g) return; goneRef.current = null; setGone(null); setTasks(ts => deleteCard(ts, g.t.id, g.col)); };
+  const removeCard = (t, col) => { commitGone(); deleteSound(); goneRef.current = { t, col }; setGone({ t, col }); goneTimer.current = setTimeout(commitGone, 6000); };
+  const undoGone = () => { clearTimeout(goneTimer.current); goneRef.current = null; setGone(null); };
+  useEffect(() => () => { const g = goneRef.current; if (g) { clearTimeout(goneTimer.current); setTasks(ts => deleteCard(ts, g.t.id, g.col)); } }, []);
   const complete = t => {
     if (t.done) { pendingSound(); setTasks(ts => reopenCard(ts, t.id, user.n)); return; }
     if (pending[t.id]) { clearTimeout(timers.current[t.id]); setPending(p => { const n = { ...p }; delete n[t.id]; return n; }); return; }
@@ -200,7 +206,7 @@ export function TaskBoard({ tasks, setTasks, user, role, tf, setTf, tq, openTask
 
   // A plain function, not a component, so typing or dragging never remounts the columns.
   const renderCol = (key, kind, label, opts = {}) => {
-    const list = cards(key), shut = !!collapsed[key];
+    const list = cards(key).filter(x => !(gone && gone.t.id === x.id && gone.col === key)), shut = !!collapsed[key];
     const cls = 'kc2 ' + kind + (key === 'retainer' ? ' retainer' : '') + (opts.left != null ? ' stk' : '') + (shut ? ' shut' : '') + (over && over.col === key ? ' over' : '') + (colDrag === key ? ' col-drag' : '') + (colOver && colOver.key === key ? (colOver.after ? ' ovr-r' : ' ovr-l') : '');
     const style = { ...(kind === 'pin' && opts.color ? { '--c': opts.color } : null), ...(opts.left != null ? { left: opts.left } : null) };
     const movable = isAdmin && kind !== 'doneCol';
@@ -222,7 +228,7 @@ export function TaskBoard({ tasks, setTasks, user, role, tf, setTf, tq, openTask
                 <b className="kt-t">${t.title}</b>
                 ${key === DONE && t.prev && html`<span className="kt-p">From ${t.prev.map(c => colName(c, BY, custom)).filter(Boolean).join(', ')}</span>`}
               </button>
-              ${can && html`<button className="kt-del" onMouseDown=${ev => ev.stopPropagation()} onClick=${() => { deleteSound(); setTasks(ts => deleteCard(ts, t.id, key)); }} aria-label=${'Delete ' + t.title} title="Delete this card"><${Icon} n="trash" s=${15}/></button>`}
+              ${can && html`<button className="kt-del" onMouseDown=${ev => ev.stopPropagation()} onClick=${() => removeCard(t, key)} aria-label=${'Delete ' + t.title} title="Delete this card"><${Icon} n="trash" s=${15}/></button>`}
               ${can && html`<button className="kt-dots" onMouseDown=${ev => ev.stopPropagation()} onClick=${ev => { const r = ev.currentTarget.getBoundingClientRect(); setMenu(menu && menu.t.id === t.id && menu.col === key ? null : { t, col: key, x: r.right - 216, y: r.bottom + 6 }); }} aria-label=${'Card actions for ' + t.title} aria-haspopup="menu"><${Icon} n="dots" s=${18}/></button>`}
             </div>
             ${(!t.done && statusOf(t).k !== 'new') || t.comments.length > 0 || t.subs.length > 0 ? html`<div className="kt-f">
@@ -276,6 +282,7 @@ export function TaskBoard({ tasks, setTasks, user, role, tf, setTf, tq, openTask
         : html`<div className="addcol-f"><input autoFocus className="inp" value=${newCol} placeholder="Name" onChange=${ev => setNewCol(ev.target.value)} onKeyDown=${ev => { if (ev.key === 'Enter') addColumn(); if (ev.key === 'Escape') setNewCol(null); }} aria-label="New column name"/><div className="cm-a"><button className="btn ghost sm" onClick=${() => setNewCol(null)}>Cancel</button><button className="btn pri sm" onClick=${addColumn}>Add</button></div></div>`}</div>
     </div>
     ${jmenu && html`<${JumpMenu} m=${jmenu} cols=${[...visible.map(k => [k, defs[k].label, defs[k].kind === 'pin' ? defs[k].color : null]), [DONE, 'Completed Tasks', '#30D158']]} jump=${jump} close=${() => setJmenu(null)}/>`}
+    ${gone && html`<div className="kt-undo" role="status"><span>Deleted <b>${gone.t.title}</b></span><button onClick=${undoGone}>Undo</button></div>`}
     ${menu && html`<${CardMenu} m=${menu} user=${user} custom=${custom} setTasks=${setTasks} openTask=${openTask} close=${() => setMenu(null)} onComplete=${canMove(menu.t) ? complete : null} pendingDone=${!!pending[menu.t.id]}/>`}
     ${cmenu && html`<${ColMenu} m=${cmenu} custom=${custom} setCustom=${setCustom} setTasks=${setTasks} close=${() => setCmenu(null)} onShift=${d => shiftCol(cmenu.id, d)} onHide=${() => hideCol(cmenu.id)} atStart=${visible.indexOf(cmenu.id) <= 0} atEnd=${visible.indexOf(cmenu.id) >= visible.length - 1}/>`}
     ${gdlg !== false && role === 'admin' && html`<${BoardGroups} groups=${groups} setGroups=${setGroups} columns=${groupable} focusId=${gdlg || undefined} onClose=${() => setGdlg(false)}/>`}

@@ -1594,3 +1594,13 @@ button.tile:active,.tile.click:active{background:var(--fill)}
 .kc2 .kt-del:hover,.kc2 .kt-del:focus-visible{background:rgb(var(--ink) / .1);color:#e5484d}
 .kc2 .kt-del:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (hover:hover){.kc2 .kt:hover .kt-del,.kc2 .kt:focus-within .kt-del{display:grid}}
+
+/* undo bar shown at the bottom after deleting a card */
+.kt-undo{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:16px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--menu-bg);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:13.5px;animation:kt-undo-in .18s ease-out}
+.kt-undo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kt-undo b{font-weight:600}
+.kt-undo button{flex:none;padding:6px 12px;border-radius:8px;font-weight:600;color:var(--accent);background:rgb(var(--ink) / .08)}
+.kt-undo button:hover{background:rgb(var(--ink) / .14)}
+.kt-undo button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@keyframes kt-undo-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (prefers-reduced-motion:reduce){.kt-undo{animation:none}}
