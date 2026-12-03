@@ -1588,3 +1588,9 @@ button.tile:active,.tile.click:active{background:var(--fill)}
   .nt-title{font-size:21px;line-height:28px}
   .nt-body{font-size:16px}
 }
+
+/* delete button: appears when hovering or focusing a card (mouse devices); touch uses the three-dots menu */
+.kc2 .kt-del{display:none;flex:none;width:24px;height:24px;margin:-2px 0 0 0;place-items:center;color:var(--muted);border-radius:6px!important;transition:background-color .15s ease,color .15s ease}
+.kc2 .kt-del:hover,.kc2 .kt-del:focus-visible{background:rgb(var(--ink) / .1);color:#e5484d}
+.kc2 .kt-del:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (hover:hover){.kc2 .kt:hover .kt-del,.kc2 .kt:focus-within .kt-del{display:grid}}

@@ -222,6 +222,7 @@ export function TaskBoard({ tasks, setTasks, user, role, tf, setTf, tq, openTask
                 <b className="kt-t">${t.title}</b>
                 ${key === DONE && t.prev && html`<span className="kt-p">From ${t.prev.map(c => colName(c, BY, custom)).filter(Boolean).join(', ')}</span>`}
               </button>
+              ${can && html`<button className="kt-del" onMouseDown=${ev => ev.stopPropagation()} onClick=${() => { deleteSound(); setTasks(ts => deleteCard(ts, t.id, key)); }} aria-label=${'Delete ' + t.title} title="Delete this card"><${Icon} n="trash" s=${15}/></button>`}
               ${can && html`<button className="kt-dots" onMouseDown=${ev => ev.stopPropagation()} onClick=${ev => { const r = ev.currentTarget.getBoundingClientRect(); setMenu(menu && menu.t.id === t.id && menu.col === key ? null : { t, col: key, x: r.right - 216, y: r.bottom + 6 }); }} aria-label=${'Card actions for ' + t.title} aria-haspopup="menu"><${Icon} n="dots" s=${18}/></button>`}
             </div>
             ${(!t.done && statusOf(t).k !== 'new') || t.comments.length > 0 || t.subs.length > 0 ? html`<div className="kt-f">
